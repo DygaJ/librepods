@@ -108,6 +108,11 @@ public:
             {
                 newStates[comp] = {level, status};
             }
+            else
+            {
+                // Keep the last level but mark it unavailable, so a pod put back in the case stops showing a stale level
+                newStates[comp].status = BatteryStatus::Disconnected;
+            }
 
             // If this is a pod (Left or Right), add it to the list
             if (comp == Component::Left || comp == Component::Right || comp == Component::Headset)

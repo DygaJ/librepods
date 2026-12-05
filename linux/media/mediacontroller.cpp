@@ -169,7 +169,9 @@ QString MediaController::getPreferredA2dpProfile() {
     return m_cachedA2dpProfile;
   }
 
-  QStringList profiles = {"a2dp-sink-sbc_xq", "a2dp-sink-sbc", "a2dp-sink"};
+  // "a2dp-sink" is PipeWire's best codec for the device (AAC on AirPods).
+  // SBC-XQ overloads the AirPods link and causes stutter, so it is only a fallback.
+  QStringList profiles = {"a2dp-sink", "a2dp-sink-sbc_xq", "a2dp-sink-sbc"};
 
   for (const QString &profile : profiles) {
     if (m_pulseAudio->isProfileAvailable(m_deviceOutputName, profile)) {

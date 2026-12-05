@@ -194,9 +194,14 @@ public:
 
     void updateBatteryStatus()
     {
-        int leftLevel = getBattery()->getState(Battery::Component::Left).level;
-        int rightLevel = getBattery()->getState(Battery::Component::Right).level;
-        int caseLevel = getBattery()->getState(Battery::Component::Case).level;
+        // Unavailable components print "--%", which the tray icon parses as 0 (unknown)
+        auto levelText = [this](Battery::Component c) {
+            const auto state = getBattery()->getState(c);
+            return state.status == Battery::BatteryStatus::Disconnected ? QString("--") : QString::number(state.level);
+        };
+        QString leftLevel = levelText(Battery::Component::Left);
+        QString rightLevel = levelText(Battery::Component::Right);
+        QString caseLevel = levelText(Battery::Component::Case);
         if (getBattery()->getPrimaryPod() == Battery::Component::Headset) {
             int headsetLevel = getBattery()->getState(Battery::Component::Headset).level;
             setBatteryStatus(QString("Headset: %1%").arg(headsetLevel));
