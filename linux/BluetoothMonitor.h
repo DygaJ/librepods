@@ -16,6 +16,8 @@ public:
     ~BluetoothMonitor();
 
     bool checkAlreadyConnectedDevices();
+    // True while AirPods hold a classic Bluetooth link, whether or not the AAP socket is open.
+    bool hasConnectedAirPods();
 
 signals:
     void deviceConnected(const QString &macAddress, const QString &deviceName);
@@ -29,6 +31,7 @@ private:
     void registerDBusService();
     bool isAirPodsDevice(const QString &devicePath);
     QString getDeviceName(const QString &devicePath);
+    QList<QPair<QString, QString>> connectedAirPods(); // (address, name)
 };
 
 #endif // BLUETOOTHMONITOR_H

@@ -420,8 +420,8 @@ public slots:
     }
     void onSystemWakingUp()
     {
-        LOG_INFO("System is waking up, starting ble scan");
-        m_bleManager->startScan();
+        LOG_INFO("System is waking up");
+        startScanIfNoAirPods();
 
         // Check if AirPods are already connected and activate A2DP profile
         if (areAirpodsConnected() && m_deviceInfo && !m_deviceInfo->bluetoothAddress().isEmpty())
@@ -485,6 +485,13 @@ private slots:
 
     void bluezDeviceConnected(const QString &address, const QString &name)
     {
+        // A BLE scan shares the radio with A2DP and causes audio stutter, so never
+        // scan while the AirPods hold a classic link, even if the AAP socket fails.
+        if (m_bleManager->isScanning())
+        {
+            LOG_INFO("AirPods connected over Bluetooth, stopping BLE scan");
+            m_bleManager->stopScan();
+        }
         QBluetoothDeviceInfo device(QBluetoothAddress(address), name, 0);
         connectToDevice(device);
 
@@ -520,7 +527,7 @@ private slots:
 
         // Clear the device name and model
         m_deviceInfo->reset();
-        m_bleManager->startScan();
+        startScanIfNoAirPods();
         emit airPodsStatusChanged();
 
         // Show system notification
@@ -943,9 +950,19 @@ public:
         connectToPhone();
 
         m_deviceInfo->loadFromSettings(*m_settings);
-        if (!areAirpodsConnected()) {
-            m_bleManager->startScan();
+        startScanIfNoAirPods();
+    }
+
+    // The BLE scan only finds AirPods that are not connected to this machine,
+    // and it causes A2DP stutter, so skip it while they hold a classic link.
+    void startScanIfNoAirPods()
+    {
+        if (monitor->hasConnectedAirPods())
+        {
+            LOG_INFO("AirPods connected over Bluetooth, not starting BLE scan");
+            return;
         }
+        m_bleManager->startScan();
     }
 
     void loadMainModule() {

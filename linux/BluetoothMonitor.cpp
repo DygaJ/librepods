@@ -63,15 +63,16 @@ QString BluetoothMonitor::getDeviceName(const QString &devicePath)
     return "Unknown";
 }
 
-bool BluetoothMonitor::checkAlreadyConnectedDevices()
+QList<QPair<QString, QString>> BluetoothMonitor::connectedAirPods()
 {
+    QList<QPair<QString, QString>> found;
     QDBusInterface objectManager("org.bluez", "/", "org.freedesktop.DBus.ObjectManager", m_dbus);
     QDBusMessage reply = objectManager.call("GetManagedObjects");
 
     if (reply.type() == QDBusMessage::ErrorMessage)
     {
         LOG_WARN("Failed to get managed objects: " << reply.errorMessage());
-        return false;
+        return found;
     }
 
     QVariant firstArg = reply.arguments().constFirst();
@@ -79,11 +80,8 @@ bool BluetoothMonitor::checkAlreadyConnectedDevices()
     ManagedObjectList managedObjects;
     arg >> managedObjects;
 
-    bool deviceFound = false;
-
     for (auto it = managedObjects.constBegin(); it != managedObjects.constEnd(); ++it)
     {
-        const QDBusObjectPath &objPath = it.key();
         const QMap<QString, QVariantMap> &interfaces = it.value();
 
         if (interfaces.contains("org.bluez.Device1"))
@@ -100,21 +98,29 @@ bool BluetoothMonitor::checkAlreadyConnectedDevices()
             QStringList uuids = deviceProps["UUIDs"].toStringList();
             bool isAirPods = uuids.contains("74ec2172-0bad-4d01-8f77-997b2be0722a");
 
-            if (isAirPods)
+            if (isAirPods && deviceProps["Connected"].toBool())
             {
-                bool connected = deviceProps["Connected"].toBool();
-                if (connected)
-                {
-                    QString macAddress = deviceProps["Address"].toString();
-                    QString deviceName = deviceProps["Name"].toString();
-                    emit deviceConnected(macAddress, deviceName);
-                    LOG_DEBUG("Found already connected AirPods: " << macAddress << " Name: " << deviceName);
-                    deviceFound = true;
-                }
+                found.append({deviceProps["Address"].toString(), deviceProps["Name"].toString()});
             }
         }
     }
-    return deviceFound;
+    return found;
+}
+
+bool BluetoothMonitor::hasConnectedAirPods()
+{
+    return !connectedAirPods().isEmpty();
+}
+
+bool BluetoothMonitor::checkAlreadyConnectedDevices()
+{
+    const auto devices = connectedAirPods();
+    for (const auto &[macAddress, deviceName] : devices)
+    {
+        emit deviceConnected(macAddress, deviceName);
+        LOG_DEBUG("Found already connected AirPods: " << macAddress << " Name: " << deviceName);
+    }
+    return !devices.isEmpty();
 }
 
 void BluetoothMonitor::onPropertiesChanged(const QString &interface, const QVariantMap &changedProps, const QStringList &invalidatedProps)
