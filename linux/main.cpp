@@ -513,6 +513,7 @@ private slots:
     void onDeviceDisconnected(const QBluetoothAddress &address)
     {
         LOG_INFO("Device disconnected: " << address.toString());
+        m_connectRetries = 0;
         if (socket)
         {
             LOG_WARN("Socket is still open, closing it");
@@ -605,6 +606,15 @@ private slots:
                                                             : "In case";
     }
 
+    bool isClassicLinkUp(const QBluetoothAddress &address)
+    {
+        const auto devices = monitor->connectedAirPods();
+        for (const auto &[mac, name] : devices)
+            if (QBluetoothAddress(mac) == address)
+                return true;
+        return false;
+    }
+
     void connectToDevice(const QBluetoothDeviceInfo &device)
     {
         if (socket && socket->isOpen() && socket->peerAddress() == device.address())
@@ -629,6 +639,7 @@ private slots:
         // Connection handler
         auto handleConnection = [this, localSocket]()
         {
+            m_connectRetries = 0;
             connect(localSocket, &QBluetoothSocket::readyRead, this, [this, localSocket]()
                     {
             QByteArray data = localSocket->readAll();
@@ -637,24 +648,30 @@ private slots:
             sendHandshake();
         };
 
-        // Error handler with retry
+        // Error handler with retry. BlueZ refuses ConnectProfile with InProgress
+        // while it sets up the link or connects other profiles, and Qt reports
+        // that as HostNotFoundError. Keep retrying while BlueZ still reports the
+        // AirPods connected: m_retryAttempts quick retries, then backoff to 10 s.
         auto handleError = [this, device, localSocket](QBluetoothSocket::SocketError error)
         {
+            if (localSocket != socket)
+                return; // a replaced or closed socket
             LOG_ERROR("Socket error: " << error << ", " << localSocket->errorString());
 
-            static int retryCount = 0;
-            if (retryCount < m_retryAttempts)
+            if (!isClassicLinkUp(device.address()))
             {
-                retryCount++;
-                LOG_INFO("Retrying connection (attempt " << retryCount << ")");
-                QTimer::singleShot(1500, this, [this, device]()
-                                   { connectToDevice(device); });
+                LOG_INFO("AirPods no longer connected over Bluetooth, not retrying");
+                m_connectRetries = 0;
+                return;
             }
-            else
-            {
-                LOG_ERROR("Failed to connect after 3 attempts");
-                retryCount = 0;
-            }
+            m_connectRetries++;
+            int extra = m_connectRetries - m_retryAttempts;
+            int delayMs = extra <= 0 ? 1500 : qMin(1500 << qMin(extra, 3), 10000);
+            LOG_INFO("Retrying connection (attempt " << m_connectRetries << ") in " << delayMs << " ms");
+            QTimer::singleShot(delayMs, this, [this, device, localSocket]()
+                               {
+                if (localSocket == socket)
+                    connectToDevice(device); });
         };
 
         connect(localSocket, &QBluetoothSocket::connected, this, handleConnection);
@@ -998,6 +1015,7 @@ private:
     QSettings *m_settings;
     AutoStartManager *m_autoStartManager;
     int m_retryAttempts = 3;
+    int m_connectRetries = 0;
     bool m_hideOnStart = false;
     DeviceInfo *m_deviceInfo;
     BleManager *m_bleManager;
